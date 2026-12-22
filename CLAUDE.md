@@ -6,12 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a **Board Game Arena (BGA)** implementation of the card game **Linko!** (published by AMIGO). BGA is an online platform: the full game only runs on BGA Studio. Development is done locally and synced to BGA servers via SFTP (configured in `.vscode/sftp.json`; `vendor`, `tests`, `misc` and Composer/PHPUnit files are in its ignore list).
 
-Local unit tests cover the pure rule logic only:
+Local unit tests (no BGA needed):
 
 ```
-composer install
-composer test            # or vendor/bin/phpunit
+composer install && composer test   # PHPUnit: pure rule logic in modules/php/Rules.php (tests/RulesTest.php)
+npm install && npm test             # Vitest + jsdom: linko.js UI logic (tests/js/)
 ```
+
+The JS tests load `linko.js` through `tests/js/harness.js`, which captures the AMD `define()` call and runs the factory with small fakes of the BGA framework, dojo and bga-cards (`FakeStock`, `FakeDeck`, `FakeStatusBar`). When `linko.js` starts using a new framework or bga-cards method, add it to the fakes.
 
 Manual test checklist for BGA Studio: `misc/studio-testing.md`.
 

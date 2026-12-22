@@ -1,0 +1,14 @@
+{
+  "name": "linko-bga",
+  "private": true,
+  "description": "Linko! / Abluxxen for Board Game Arena: local unit tests for the user interface",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1",
+    "vitest": "^4.1.12"
+  }
+}
