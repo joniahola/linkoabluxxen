@@ -32,6 +32,11 @@ class AdvanceSnatch extends \Bga\GameFramework\States\GameState
         $originalPlayer = intval($this->globals->get('original_active_player', 0));
         $this->game->gamestate->changeActivePlayer($originalPlayer);
 
+        // The game ends immediately, e.g. when the last pool card was drawn with an empty deck
+        if ($this->game->isGameOver()) {
+            return EndScore::class;
+        }
+
         if (isset($snatches[$idx])) {
             // More snatches to resolve — update robbed player for the next one
             $this->globals->set('robbed_player_id', $snatches[$idx]['player_id']);

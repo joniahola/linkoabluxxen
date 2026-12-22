@@ -36,6 +36,8 @@ class EndScore extends \Bga\GameFramework\States\GameState
 
             $finalScore = $stackedCount - $handCount;
             $this->playerScore->set($playerId, $finalScore);
+            // Tie breaker: fewest cards in hand wins
+            $this->game->playerScoreAux->set($playerId, -$handCount);
 
             $this->notify->all('finalScore', '', [
                 'player_id'    => $playerId,

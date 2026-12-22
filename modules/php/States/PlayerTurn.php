@@ -88,6 +88,11 @@ class PlayerTurn extends GameState
             return ActivePlayerSnatch::class;
         }
 
+        // Base game: a player who couldn't abluxx may draw one card
+        if ($this->game->getVariant() === Game::VARIANT_BASE && $this->game->canDraw()) {
+            return NoAbluxxDraw::class;
+        }
+
         return NextPlayer::class;
     }
 

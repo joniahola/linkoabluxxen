@@ -126,3 +126,30 @@ msgstr "Abgelehnte Klauversuche"
 
 msgid "Cards drawn from pool"
 msgstr "Aus dem Pool gezogene Karten"
+
+msgid "Draw deck"
+msgstr "Nachziehstapel"
+
+msgid "Discard pile"
+msgstr "Ablagestapel"
+
+msgid "End turn without drawing"
+msgstr "Zug beenden, ohne zu ziehen"
+
+msgid "The draw deck is empty"
+msgstr "Der Nachziehstapel ist leer"
+
+msgid "${actplayer} couldn't abluxx and may draw one card"
+msgstr "${actplayer} konnte nicht abluxxen und darf eine Karte ziehen"
+
+msgid "${you} couldn't abluxx: you may draw one card from the pool or the deck"
+msgstr "${you} konntest nicht abluxxen: Du darfst eine Karte aus dem Pool oder vom Stapel ziehen"
+
+msgid "${player_name} ends their turn without drawing"
+msgstr "${player_name} beendet den Zug, ohne zu ziehen"
+
+msgid "Cards drawn after failing to abluxx"
+msgstr "Gezogene Karten nach misslungenem Abluxxen"
+
+msgid "Fewest cards in hand"
+msgstr "Wenigste Karten auf der Hand"

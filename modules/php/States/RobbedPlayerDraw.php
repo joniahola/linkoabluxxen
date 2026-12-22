@@ -28,8 +28,7 @@ class RobbedPlayerDraw extends GameState
     {
         return [
             'draw_count' => intval($this->globals->get('draw_count', 0)),
-            'pool'       => $this->game->cards->getCardsInLocation('pool'),
-            'deck_count' => count($this->game->cards->getCardsInLocation('deck')),
+            'deck_count' => $this->game->getDeckCount(),
         ];
     }
 
@@ -44,60 +43,21 @@ class RobbedPlayerDraw extends GameState
             throw new UserException(clienttranslate('No cards to draw'));
         }
 
-        if ($cardId === 0) {
-            // Draw blind from the deck
-            $deckCards  = $this->game->cards->getCardsInLocation('deck');
-            $poolCards  = $this->game->cards->getCardsInLocation('pool');
-            if (empty($deckCards)) {
-                if (empty($poolCards)) {
-                    // Both deck and pool empty — skip all remaining draws and end draw phase
-                    $this->globals->set('draw_count', 0);
-                    return AdvanceSnatch::class;
-                }
-                // No deck but pool has cards — skip just this draw
-                $drawCount--;
-                $this->globals->set('draw_count', $drawCount);
-                if ($drawCount > 0) {
-                    return static::class;
-                }
-                return AdvanceSnatch::class;
-            }
-            $card = $this->game->cards->pickCardForLocation('deck', 'hand', $activePlayerId);
-
-            // Private notification so only the drawing player sees what they got
-            $this->notify->player($activePlayerId, 'cardDrawnPrivate', '', ['card' => $card]);
-            // Public notification (face-down)
-            $this->notify->all('cardDrawn', clienttranslate('${player_name} draws a card from the deck'), [
-                'player_id'   => $activePlayerId,
-                'player_name' => $this->game->getPlayerNameById($activePlayerId),
-                'from_pool'   => false,
-                'card'        => null,
-            ]);
-        } else {
-            // Draw a specific card from the pool
-            $pool = $this->game->cards->getCardsInLocation('pool');
-            if (!isset($pool[$cardId])) {
-                throw new UserException(clienttranslate('That card is not in the pool'));
-            }
-            $card = $pool[$cardId];
-            $this->game->cards->moveCard($cardId, 'hand', $activePlayerId);
-
-            $this->notify->all('cardDrawn', clienttranslate('${player_name} draws ${card_name} from the pool'), [
-                'player_id'   => $activePlayerId,
-                'player_name' => $this->game->getPlayerNameById($activePlayerId),
-                'card_name'   => $card['type'] == 14 ? 'X' : (string)$card['type'],
-                'from_pool'   => true,
-                'card'        => $card,
-            ]);
-            $this->game->playerStats->inc('cards_drawn_from_pool', 1, $activePlayerId);
+        // Deck and pool both empty: the remaining draws are lost (and the game ends)
+        if (!$this->game->canDraw()) {
+            $this->globals->set('draw_count', 0);
+            return AdvanceSnatch::class;
         }
+
+        $this->game->drawCard($activePlayerId, $cardId);
 
         $drawCount--;
-        $this->globals->set('draw_count', $drawCount);
-
-        if ($drawCount > 0) {
+        if ($drawCount > 0 && $this->game->canDraw()) {
+            $this->globals->set('draw_count', $drawCount);
             return static::class;
         }
+
+        $this->globals->set('draw_count', 0);
         return AdvanceSnatch::class;
     }
 

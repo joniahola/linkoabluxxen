@@ -126,3 +126,30 @@ msgstr "Ohitetut napit"
 
 msgid "Cards drawn from pool"
 msgstr "Poolista nostetut kortit"
+
+msgid "Draw deck"
+msgstr "Nostopakka"
+
+msgid "Discard pile"
+msgstr "Poistopakka"
+
+msgid "End turn without drawing"
+msgstr "Lopeta vuoro nostamatta"
+
+msgid "The draw deck is empty"
+msgstr "Nostopakka on tyhjä"
+
+msgid "${actplayer} couldn't abluxx and may draw one card"
+msgstr "${actplayer} ei voinut napata ja saa nostaa yhden kortin"
+
+msgid "${you} couldn't abluxx: you may draw one card from the pool or the deck"
+msgstr "${you} et voinut napata: saat nostaa yhden kortin poolista tai pakasta"
+
+msgid "${player_name} ends their turn without drawing"
+msgstr "${player_name} lopettaa vuoronsa nostamatta"
+
+msgid "Cards drawn after failing to abluxx"
+msgstr "Nostetut kortit, kun nappaus ei onnistunut"
+
+msgid "Fewest cards in hand"
+msgstr "Vähiten kortteja kädessä"

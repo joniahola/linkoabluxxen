@@ -45,10 +45,12 @@ define([
         animationManager: this.animationManager,
         type: "lnk-card",
         getId: (card) => card.id,
-        isCardVisible: () => true,
+        // Real cards always have a type; the draw deck's fake cards don't and show their back
+        isCardVisible: (card) => !!card.type,
         cardWidth: 128,
         cardHeight: 199,
         setupFrontDiv: (card, div) => {
+          if (!card.type) return;
           div.dataset.type = card.type;
           this.addTooltipHtml(
             div.id,
@@ -101,13 +103,19 @@ define([
           <b>${_("My hand")}</b>
           <div id="myhand"></div>
         </div>
-        <div id="pool_area" class="whiteblock lnk-pool-area">
-          <b>${_("Pool")}</b> <span id="deck_counter_el" class="lnk-deck-count-label">(${gamedatas.deck_count ?? 0} ${_("cards in deck")})</span>
-          <div id="pool" class="lnk-pool-cards"></div>
-        </div>
-        <div id="discard_area" class="whiteblock lnk-discard-area">
-          <b>${_("Discard")}</b>
-          <div id="discard" class="lnk-card-stock"></div>
+        <div id="pool_area" class="whiteblock lnk-center-area">
+          <div class="lnk-card-stock-wrap">
+            <b class="lnk-stock-label">${_("Discard pile")}</b>
+            <div id="discard"></div>
+          </div>
+          <div class="lnk-card-stock-wrap">
+            <b class="lnk-stock-label">${_("Draw deck")}</b>
+            <div id="drawdeck"></div>
+          </div>
+          <div class="lnk-card-stock-wrap lnk-pool-wrap">
+            <b class="lnk-stock-label">${_("Pool")}</b>
+            <div id="pool" class="lnk-pool-cards"></div>
+          </div>
         </div>
         `
       );
@@ -116,6 +124,23 @@ define([
     },
 
     _poolSetup: function (gamedatas) {
+      this.deckStock = new BgaCards.Deck(
+        this.cardsManager,
+        document.getElementById("drawdeck"),
+        {
+          cardNumber: parseInt(gamedatas.deck_count ?? 0),
+          autoUpdateCardNumber: false,
+          counter: { position: "center", extraClasses: "round", counterId: "drawdeck_counter" },
+        }
+      );
+      this.addTooltip("drawdeck", _("cards in deck"), "");
+      // Clicking the deck draws from it whenever the current state allows drawing
+      document.getElementById("drawdeck").addEventListener("click", () => {
+        if (this._isDrawState() && this.deckStock.getCardNumber() > 0) {
+          this.bgaPerformAction("actDrawCard", { cardId: 0 });
+        }
+      });
+
       this.poolStock = new BgaCards.LineStock(
         this.cardsManager,
         document.getElementById("pool"),
@@ -128,13 +153,43 @@ define([
     },
 
     _discardSetup: function (gamedatas) {
-      this.discardStock = new BgaCards.LineStock(
+      // Shows only the most recently discarded card
+      this.discardStock = new BgaCards.Deck(
         this.cardsManager,
         document.getElementById("discard"),
-        { fanShaped: false, sort: false }
+        {
+          cardNumber: parseInt(gamedatas.discard_count ?? 0),
+          topCard: gamedatas.discard_top ?? undefined,
+          autoUpdateCardNumber: true,
+        }
       );
-      const discardCards = gamedatas.discardpile ? Object.values(gamedatas.discardpile) : [];
-      if (discardCards.length > 0) this.discardStock.addCards(discardCards);
+    },
+
+    _setDeckCount: function (deckCount) {
+      if (deckCount == null || !this.deckStock) return;
+      this.deckStock.setCardNumber(parseInt(deckCount), null);
+    },
+
+    _isDrawState: function () {
+      const state = this.gamedatas.gamestate?.name;
+      return this.isCurrentPlayerActive() && (state === "RobbedPlayerDraw" || state === "NoAbluxxDraw");
+    },
+
+    _enablePoolDraw: function () {
+      this.poolStock.setSelectionMode("single");
+      this.poolStock.onSelectionChange = (selection) => {
+        if (selection.length === 1) {
+          this._onPoolCardSelectedForDraw(selection[0]);
+        }
+      };
+      document.getElementById("pool_area")?.classList.add("lnk-hand-active");
+    },
+
+    _disablePoolDraw: function () {
+      this.poolStock?.setSelectionMode("none");
+      if (this.poolStock) this.poolStock.onSelectionChange = null;
+      this.poolStock?.unselectAll();
+      document.getElementById("pool_area")?.classList.remove("lnk-hand-active");
     },
 
     _currentPlayerSetup: function (gamedatas) {
@@ -362,16 +417,9 @@ define([
           }
           break;
         case "RobbedPlayerDraw":
+        case "NoAbluxxDraw":
           this.handStock?.setSelectionMode("none");
-          if (this.isCurrentPlayerActive()) {
-            this.poolStock.setSelectionMode("single");
-            this.poolStock.onSelectionChange = (selection) => {
-              if (selection.length === 1) {
-                this._onPoolCardSelectedForDraw(selection[0]);
-              }
-            };
-            document.getElementById("pool_area")?.classList.add("lnk-hand-active");
-          }
+          if (this.isCurrentPlayerActive()) this._enablePoolDraw();
           break;
       }
     },
@@ -388,10 +436,8 @@ define([
           this._refreshAll();
           break;
         case "RobbedPlayerDraw":
-          this.poolStock?.setSelectionMode("none");
-          if (this.poolStock) this.poolStock.onSelectionChange = null;
-          this.poolStock?.unselectAll();
-          document.getElementById("pool_area")?.classList.remove("lnk-hand-active");
+        case "NoAbluxxDraw":
+          this._disablePoolDraw();
           break;
       }
     },
@@ -502,7 +548,6 @@ define([
         case "RobbedPlayerDraw": {
           const drawCount = args.draw_count ?? 0;
           const deckCount = args.deck_count ?? 0;
-          const poolCount = Object.keys(args.pool ?? {}).length;
           this.statusBar.removeActionButtons();
 
           if (deckCount > 0 && drawCount > 0) {
@@ -512,6 +557,21 @@ define([
             );
           }
           // Pool cards are always clickable via the selection handler in onEnteringState
+          break;
+        }
+
+        case "NoAbluxxDraw": {
+          this.statusBar.removeActionButtons();
+          if ((args.deck_count ?? 0) > 0) {
+            this.statusBar.addActionButton(_("Draw from deck"), () =>
+              this.bgaPerformAction("actDrawCard", { cardId: 0 })
+            );
+          }
+          this.statusBar.addActionButton(
+            _("End turn without drawing"),
+            () => this.bgaPerformAction("actSkipDraw", {}),
+            { color: "secondary" }
+          );
           break;
         }
       }
@@ -622,10 +682,15 @@ define([
       const tableStock = this._getTableStock(pid, row_idx);
 
       if (tableStock) {
-        const cards = tableStock.getCards();
+        // Same order as the server: jokers first, so the top card matches top_card
+        const cards = tableStock
+          .getCards()
+          .sort((a, b) => (parseInt(b.type) === 14) - (parseInt(a.type) === 14));
         if (cards.length > 0) {
           if (this._playerStats[pid]) this._playerStats[pid].table -= cards.length;
-          await this.discardStock.addCards(cards);
+          for (const card of cards) {
+            await this.discardStock.addCard(card);
+          }
         }
       }
       this._cleanRowEl(pid, row_idx);
@@ -634,8 +699,9 @@ define([
 
     /** Player draws a card (public — from pool, or face-down from deck for others) */
     notif_cardDrawn: async function (notif) {
-      const { player_id, from_pool, card } = this._args(notif);
+      const { player_id, from_pool, card, deck_count } = this._args(notif);
       if (player_id == null) return;
+      this._setDeckCount(deck_count);
       const pid       = parseInt(player_id);
       const handStock = this._getHandStock(pid);
       const currentId = parseInt(this.gamedatas.current_player?.id ?? 0);
@@ -666,12 +732,16 @@ define([
 
     /** New cards added to pool from deck */
     notif_poolReplenished: async function (notif) {
-      const { cards } = this._args(notif);
+      const { cards, deck_count } = this._args(notif);
+      this._setDeckCount(deck_count);
       if (cards && cards.length > 0) {
         await this.poolStock.addCards(cards);
       }
       this._refreshAll();
     },
+
+    /** Player chose not to draw after failing to abluxx — log message only */
+    notif_drawSkipped: async function (notif) {},
 
     /** Final scores (BGA framework updates scoreboard automatically) */
     notif_finalScore: async function (notif) {},

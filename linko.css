@@ -57,6 +57,12 @@
   background-position: -306px -10px !important;
 }
 
+/* Back side of cards (draw deck) — .lnk-card-back is applied by BGA Cards Manager */
+.lnk-card-back {
+  background-image: url("img/cards.png") !important;
+  background-position: -306px -10px !important;
+}
+
 .lnk-card-front[data-type="14"],
 .lnk-card--14 {
   background-position: -10px -448px !important;
@@ -162,9 +168,12 @@
   font-size: 14px;
 }
 
-.lnk-pool-area {
-  min-width: 300px;
-  min-height: 120px;
+.lnk-pool-wrap {
+  flex: 1 1 300px;
+}
+
+#drawdeck {
+  cursor: pointer;
 }
 
 .lnk-pool-cards {
@@ -225,7 +234,6 @@
 }
 
 /* Compact card overlap: only ~25% of each card visible, left-to-right (all except Pool) */
-#discard,
 #myhand,
 [id^="mytable_row_"],
 [id*="_table_row_"] {
@@ -251,12 +259,10 @@
   filter: grayscale(85%);
 }
 
-#discard,
 #myhand {
   min-height: 199px;
 }
 
-#discard > .bga-cards_card,
 #myhand > .bga-cards_card,
 [id^="mytable_row_"] > .bga-cards_card,
 [id*="_table_row_"] > .bga-cards_card {
@@ -267,7 +273,6 @@
   flex-shrink: 0;
 }
 
-#discard > .bga-cards_card:first-child,
 #myhand > .bga-cards_card:first-child,
 [id^="mytable_row_"] > .bga-cards_card:first-child,
 [id*="_table_row_"] > .bga-cards_card:first-child {
@@ -312,12 +317,6 @@
   margin-left: 8px;
 }
 
-.lnk-deck-count-label {
-  font-size: 12px;
-  color: #666;
-  font-weight: normal;
-}
-
 #myhand.card-stock .bga-cards_selectable-card,
 #pool.card-stock .bga-cards_selectable-card {
   outline: none !important;
@@ -341,7 +340,11 @@
 }
 
 #myhand,
-#pool,
-#discard {
+#pool {
   padding: 1rem 0;
+}
+
+#discard,
+#drawdeck {
+  margin: 1rem 0;
 }

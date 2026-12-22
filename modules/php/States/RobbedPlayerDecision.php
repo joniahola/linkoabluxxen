@@ -64,19 +64,24 @@ class RobbedPlayerDecision extends GameState
         $cardIds   = $snatch['card_ids'];
         $cardCount = intval($snatch['card_count']);
 
-        $this->game->cards->moveCards($cardIds, 'discardpile', 0);
+        // Stack the cards on the discard pile one by one, jokers first, so the
+        // pile's top card is a number card whenever the row had one.
+        $cards = $this->game->cards->getCards($cardIds);
+        usort($cards, fn($x, $y) => (intval($y['type']) === 14) <=> (intval($x['type']) === 14));
+        foreach ($cards as $card) {
+            $this->game->cards->insertCardOnExtremePosition(intval($card['id']), 'discardpile', true);
+        }
 
         $this->notify->all('cardsDiscarded', clienttranslate('${player_name} discards their cards'), [
             'player_id'   => $activePlayerId,
             'player_name' => $this->game->getPlayerNameById($activePlayerId),
             'card_ids'    => $cardIds,
             'row_idx'     => $rowIdx,
+            'top_card'    => $this->game->cards->getCardOnTop('discardpile'),
         ]);
 
         // If both pool and deck are empty, skip drawing entirely
-        $deckEmpty = empty($this->game->cards->getCardsInLocation('deck'));
-        $poolEmpty = empty($this->game->cards->getCardsInLocation('pool'));
-        if ($deckEmpty && $poolEmpty) {
+        if (!$this->game->canDraw()) {
             $this->globals->set('draw_count', 0);
             return AdvanceSnatch::class;
         }

@@ -1,1 +1,22 @@
-{}
+{
+  "100": {
+    "name": "Rules variant",
+    "values": {
+      "1": {
+        "name": "Base game",
+        "description": "If you can't abluxx from any other player, you may draw one card from the pool or the draw deck."
+      },
+      "2": {
+        "name": "Advanced",
+        "description": "If you can't abluxx, you can't draw a card either (rules of the 2015 first edition).",
+        "tmdisplay": "Advanced"
+      },
+      "3": {
+        "name": "Expert",
+        "description": "Advanced variant, and 1s can also abluxx 13s and jokers played without number cards.",
+        "tmdisplay": "Expert"
+      }
+    },
+    "default": 1
+  }
+}

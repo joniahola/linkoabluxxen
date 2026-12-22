@@ -9,9 +9,16 @@ namespace Bga\Games\linko;
 
 use Bga\Games\linko\States\PlayerTurn;
 use Bga\GameFramework\Components\Deck;
+use Bga\GameFramework\UserException;
 
 class Game extends \Bga\GameFramework\Table
 {
+    /** Game option id for the rules variant (see gameoptions.json). */
+    public const OPTION_VARIANT   = 100;
+    public const VARIANT_BASE     = 1;
+    public const VARIANT_ADVANCED = 2;
+    public const VARIANT_EXPERT   = 3;
+
     public static array $CARD_TYPES;
     public Deck $cards;
 
@@ -62,6 +69,9 @@ class Game extends \Bga\GameFramework\Table
             clienttranslate('Take'),
             clienttranslate('You'),
             clienttranslate('cards in deck'),
+            clienttranslate('Draw deck'),
+            clienttranslate('Discard pile'),
+            clienttranslate('End turn without drawing'),
         ];
     }
 
@@ -104,9 +114,11 @@ class Game extends \Bga\GameFramework\Table
             ];
         }
 
-        $result['pool']       = $this->cards->getCardsInLocation('pool');
-        $result['discardpile'] = $this->cards->getCardsInLocation('discardpile');
-        $result['deck_count'] = count($this->cards->getCardsInLocation('deck'));
+        $result['pool']          = $this->cards->getCardsInLocation('pool');
+        $result['discard_top']   = $this->cards->getCardOnTop('discardpile');
+        $result['discard_count'] = intval($this->cards->countCardInLocation('discardpile'));
+        $result['deck_count']    = $this->getDeckCount();
+        $result['variant']       = $this->getVariant();
 
         $pending = $this->globals->get('pending_snatches', []);
         $idx     = intval($this->globals->get('snatch_idx', 0));
@@ -139,6 +151,14 @@ class Game extends \Bga\GameFramework\Table
         $this->reattributeColorsBasedOnPreferences($players, $gameinfos['player_colors']);
         $this->reloadPlayersBasicInfos();
 
+        $this->playerStats->init([
+            'cards_stacked',
+            'snatches_taken',
+            'snatches_declined',
+            'cards_drawn_from_pool',
+            'optional_draws',
+        ], 0);
+
         // Create cards: 8 of each number 1-13, 5 jokers (type 14)
         $cards = [];
         foreach (array_keys(self::$CARD_TYPES) as $type) {
@@ -162,6 +182,67 @@ class Game extends \Bga\GameFramework\Table
     // -------------------------------------------------------------------------
     // Public helpers used by State classes
     // -------------------------------------------------------------------------
+
+    /** Rules variant chosen in the table options (base, advanced or expert). */
+    public function getVariant(): int
+    {
+        return $this->tableOptions->get(self::OPTION_VARIANT) ?? self::VARIANT_BASE;
+    }
+
+    public function getDeckCount(): int
+    {
+        return intval($this->cards->countCardInLocation('deck'));
+    }
+
+    /** True when there is at least one card left to draw from the deck or the pool. */
+    public function canDraw(): bool
+    {
+        return $this->getDeckCount() > 0 || intval($this->cards->countCardInLocation('pool')) > 0;
+    }
+
+    /**
+     * Moves one card into the player's hand: from the deck when $cardId is 0,
+     * otherwise the given pool card. Does not refill the pool.
+     */
+    public function drawCard(int $playerId, int $cardId): void
+    {
+        $playerName = $this->getPlayerNameById($playerId);
+
+        if ($cardId === 0) {
+            if ($this->getDeckCount() === 0) {
+                throw new UserException(clienttranslate('The draw deck is empty'));
+            }
+            $card = $this->cards->pickCardForLocation('deck', 'hand', $playerId);
+
+            // Only the drawing player sees the card; the others see a face-down draw
+            $this->notify->player($playerId, 'cardDrawnPrivate', '', ['card' => $card]);
+            $this->notify->all('cardDrawn', clienttranslate('${player_name} draws a card from the deck'), [
+                'player_id'   => $playerId,
+                'player_name' => $playerName,
+                'from_pool'   => false,
+                'card'        => null,
+                'deck_count'  => $this->getDeckCount(),
+            ]);
+            return;
+        }
+
+        $pool = $this->cards->getCardsInLocation('pool');
+        if (!isset($pool[$cardId])) {
+            throw new UserException(clienttranslate('That card is not in the pool'));
+        }
+        $card = $pool[$cardId];
+        $this->cards->moveCard($cardId, 'hand', $playerId);
+
+        $this->notify->all('cardDrawn', clienttranslate('${player_name} draws ${card_name} from the pool'), [
+            'player_id'   => $playerId,
+            'player_name' => $playerName,
+            'card_name'   => $card['type'] == 14 ? 'X' : (string)$card['type'],
+            'from_pool'   => true,
+            'card'        => $card,
+            'deck_count'  => $this->getDeckCount(),
+        ]);
+        $this->playerStats->inc('cards_drawn_from_pool', 1, $playerId);
+    }
 
     public function getPlayerStackRows(int $playerId): array
     {
@@ -235,6 +316,7 @@ class Game extends \Bga\GameFramework\Table
     {
         $playedCount = count($playedCards);
         $playedValue = $this->getRowEffectiveValue($playedCards);
+        $expert      = $this->getVariant() === self::VARIANT_EXPERT;
 
         $snatches = [];
         foreach ($this->getClockwisePlayersFrom($activePlayerId) as $otherId) {
@@ -249,7 +331,11 @@ class Game extends \Bga\GameFramework\Table
             }
 
             $rowValue = $this->getRowEffectiveValue($topRow);
-            if ($playedValue > $rowValue) {
+            // Lone jokers (value 15) can't normally be beaten. In the expert variant,
+            // 1s beat both 13s and lone jokers.
+            $beats = $playedValue > $rowValue
+                || ($expert && $playedValue === 1 && $rowValue >= 13);
+            if ($beats) {
                 $snatches[] = [
                     'player_id'  => $otherId,
                     'row_idx'    => $rowIdx,
@@ -273,7 +359,8 @@ class Game extends \Bga\GameFramework\Table
         }
         $newCards = $this->cards->pickCardsForLocation($toAdd, 'deck', 'pool', 0);
         $this->notify->all('poolReplenished', '', [
-            'cards' => array_values($newCards),
+            'cards'      => array_values($newCards),
+            'deck_count' => $this->getDeckCount(),
         ]);
     }
 

@@ -23,6 +23,12 @@
       "name": "Cards drawn from pool",
       "type": "int",
       "display": "limited"
+    },
+    "optional_draws": {
+      "id": 14,
+      "name": "Cards drawn after failing to abluxx",
+      "type": "int",
+      "display": "limited"
     }
   },
   "table": {}

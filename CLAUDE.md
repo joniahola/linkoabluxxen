@@ -19,11 +19,13 @@ The game follows BGA's state machine pattern with a central `Game.php` and state
 - **`modules/php/States/RobbedPlayerDecision.php`** — State 30 (ACTIVE_PLAYER). Robbed player picks up their cards or discards and draws.
 - **`modules/php/States/RobbedPlayerDraw.php`** — State 40 (ACTIVE_PLAYER). Robbed player draws one card per action from pool (by card ID) or deck (ID=0); loops until `draw_count` reaches 0.
 - **`modules/php/States/AdvanceSnatch.php`** — State 45 (GAME). Replenishes pool, increments snatch index, restores original active player, loops back to state 20 or exits to state 90.
+- **`modules/php/States/NoAbluxxDraw.php`** — State 50 (ACTIVE_PLAYER). Base variant only: the player couldn't abluxx and may draw one card (`actDrawCard`, pool card ID or 0 = deck) or pass (`actSkipDraw`).
 - **`modules/php/States/NextPlayer.php`** — State 90 (GAME). Checks `isGameOver()`; if true → EndScore, else `activeNextPlayer()` → PlayerTurn.
 - **`modules/php/States/EndScore.php`** — State 98 (GAME). Counts stacked cards (+1) and hand cards (−1) per player, sets final scores, → state 99.
 
 State flow:
 ```
+PlayerTurn (10) → [no snatches, base variant] → NoAbluxxDraw (50) → NextPlayer (90)
 PlayerTurn (10) → [snatches?] → ActivePlayerSnatch (20) → PrepareRobbed (25, GAME)
                                       ↓                          ↓
                               RobbedPlayerDecision (30)   RobbedPlayerDraw (40)
@@ -53,7 +55,7 @@ Single `card` table managed by BGA's Deck component. Key fields:
 
 - 2–5 players; official rules deal **13 cards** per player (current code deals 11 — known discrepancy)
 - 6 cards revealed face-up in the **card row** (public draw source); current code calls this "pool"
-- 2-player variant: 2 jokers dealt per player directly + 13 cards in card row (house rule, not in official PDF)
+- 2-player variant "The Duel" (official rules, not implemented yet): 2 jokers + 11 cards per player, 13-card Shadow Display
 - 104 number cards (8 copies each of 1–13) + 5 joker cards + 1 Linko card
 
 ## Key Patterns
@@ -74,4 +76,7 @@ Single `card` table managed by BGA's Deck component. Key fields:
 - ✅ Pool replenishment after draws (`replenishPool()` called in AdvanceSnatch)
 - ✅ Game-end detection (`isGameOver()` in Game.php; checked in NextPlayer)
 - ✅ Final score calculation in `EndScore.php` (stacked +1, hand -1)
-- ❌ Game options, preferences, and statistics (empty JSON files)
+- ✅ Rules variant option 100 in `gameoptions.json` (`Game::getVariant()`): 1 = base (draw one card after failing to abluxx), 2 = advanced (no draw), 3 = expert (advanced + 1s abluxx 13s and lone jokers)
+- ✅ Tie breaker: `player_score_aux` = −cards in hand
+- ❌ 2-player variant "The Duel" (shadow display, pool groups) — waiting for rule answers from AMIGO
+- ❌ Game preferences (empty JSON file)
