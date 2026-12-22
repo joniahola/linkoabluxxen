@@ -38,13 +38,16 @@ class PlayerTurn extends GameState
             throw new UserException(clienttranslate('You must play at least one card'));
         }
 
-        // Validate all selected cards are in player's hand
-        $hand    = $args['hand'];
-        $handIds = array_flip(array_column($hand, 'id'));
-        foreach ($selectedCards as $card) {
-            if (!isset($handIds[$card['id']])) {
+        // Validate the selection against the server's copy of the hand: only the
+        // card IDs are taken from the client, never the card types.
+        $hand          = $args['hand'];
+        $selectedIds   = array_unique(array_map('intval', array_column($selectedCards, 'id')));
+        $selectedCards = [];
+        foreach ($selectedIds as $cardId) {
+            if (!isset($hand[$cardId])) {
                 throw new UserException(clienttranslate('Invalid card choice'));
             }
+            $selectedCards[] = $hand[$cardId];
         }
 
         // Validate: all cards must be the same type, jokers (type 14) are wild
@@ -56,8 +59,7 @@ class PlayerTurn extends GameState
 
         // Place cards in the next empty row
         $rowIdx  = $this->game->getNextPlayTableRowIdx($activePlayerId);
-        $cardIds = array_column($selectedCards, 'id');
-        $this->game->cards->moveCards($cardIds, 'playertable' . $rowIdx, $activePlayerId);
+        $this->game->cards->moveCards($selectedIds, 'playertable' . $rowIdx, $activePlayerId);
         $this->game->playerStats->inc('cards_stacked', count($selectedCards), $activePlayerId);
 
         // Notify all players
@@ -77,23 +79,21 @@ class PlayerTurn extends GameState
             return NextPlayer::class;
         }
 
-        // Compute snatches
-        $snatches = $this->game->computeSnatches($activePlayerId, $selectedCards);
+        $this->globals->set('played_cards', $selectedCards);
+        $this->globals->set('shadowluxxed', 0);
 
-        if (!empty($snatches)) {
-            $this->globals->set('pending_snatches', $snatches);
-            $this->globals->set('snatch_idx', 0);
-            $this->globals->set('original_active_player', $activePlayerId);
-            $this->globals->set('robbed_player_id', $snatches[0]['player_id']);
-            return ActivePlayerSnatch::class;
+        // The Duel: abluxx from the Shadow Display first
+        if ($this->game->isDuel()) {
+            $options = $this->game->getShadowluxxOptions($selectedCards);
+            if (count($options) > 1) {
+                return ShadowluxxChoice::class;
+            }
+            if (count($options) === 1) {
+                $this->game->shadowluxx($activePlayerId, $options[0]['value']);
+            }
         }
 
-        // Base game: a player who couldn't abluxx may draw one card
-        if ($this->game->getVariant() === Game::VARIANT_BASE && $this->game->canDraw()) {
-            return NoAbluxxDraw::class;
-        }
-
-        return NextPlayer::class;
+        return $this->game->resolveSnatchesAfterPlay($activePlayerId);
     }
 
     function zombie(int $playerId): string

@@ -16,12 +16,15 @@ define([
       this.tableStocks = [];      // current player's per-row stocks
       this.othersStocks = {};     // { playerId: { tables[] } }
       this._playerStats = {};     // { playerId: { hand: N, table: N } }
+      this.shadowStocks = {};     // The Duel: { value: LineStock } for values 1–12
+      this._poolGroups = {};      // pool card id => group id (own id for single cards)
     },
 
     setup: function (gamedatas) {
       this._managerSetup(gamedatas);
       this._generatePlayAreasSetup(gamedatas);
       this._poolSetup(gamedatas);
+      this._shadowSetup(gamedatas);
       this._discardSetup(gamedatas);
       this._currentPlayerSetup(gamedatas);
       this._otherPlayersSetup(gamedatas);
@@ -103,6 +106,13 @@ define([
           <b>${_("My hand")}</b>
           <div id="myhand"></div>
         </div>
+        ${gamedatas.is_duel ? `
+        <div id="shadow_area" class="whiteblock lnk-shadow-area">
+          <b class="lnk-stock-label">${_("Shadow Display")}</b>
+          <div id="shadow" class="lnk-shadow">
+            ${Array.from({ length: 12 }, (_, i) => `<div id="shadow_val_${i + 1}" class="lnk-shadow-slot"></div>`).join("")}
+          </div>
+        </div>` : ""}
         <div id="pool_area" class="whiteblock lnk-center-area">
           <div class="lnk-card-stock-wrap">
             <b class="lnk-stock-label">${_("Discard pile")}</b>
@@ -149,7 +159,58 @@ define([
       this.poolStock.setSelectionMode("none");
 
       const poolCards = gamedatas.pool ? Object.values(gamedatas.pool) : [];
-      if (poolCards.length > 0) this.poolStock.addCards(poolCards);
+      poolCards.forEach((c) => {
+        this._poolGroups[c.id] = parseInt(c.location_arg) || parseInt(c.id);
+      });
+      if (poolCards.length > 0) {
+        this.poolStock.addCards(poolCards).then(() => this._applyPoolGroups());
+      }
+    },
+
+    _shadowSetup: function (gamedatas) {
+      if (!gamedatas.is_duel) return;
+      for (let v = 1; v <= 12; v++) {
+        this.shadowStocks[v] = new BgaCards.LineStock(
+          this.cardsManager,
+          document.getElementById("shadow_val_" + v),
+          { fanShaped: false, sort: false }
+        );
+      }
+      this._addShadowCards(gamedatas.shadow ?? []);
+    },
+
+    _addShadowCards: async function (cards) {
+      for (const card of cards) {
+        await this.shadowStocks[parseInt(card.type)]?.addCard(card);
+      }
+    },
+
+    /**
+     * Pool groups (The Duel): a group is shown as overlapping cards, the base card
+     * first. Order is set with CSS so it doesn't depend on the stock's insert order.
+     */
+    _applyPoolGroups: function () {
+      const cards = this.poolStock.getCards();
+      const typeById = {};
+      cards.forEach((c) => (typeById[c.id] = parseInt(c.type)));
+
+      cards.forEach((card) => {
+        const id      = parseInt(card.id);
+        const groupId = this._poolGroups[id] ?? id;
+        const el      = this.poolStock.getCardElement(card);
+        if (!el) return;
+        const baseType = typeById[groupId] ?? parseInt(card.type);
+        el.style.order = String(baseType * 1000 + groupId * 2 + (groupId === id ? 0 : 1));
+        el.classList.toggle("lnk-pool-stacked", groupId !== id);
+      });
+    },
+
+    _setPoolGroups: function (poolGroups) {
+      if (!poolGroups) return;
+      this._poolGroups = {};
+      Object.entries(poolGroups).forEach(([id, groupId]) => {
+        this._poolGroups[parseInt(id)] = parseInt(groupId);
+      });
     },
 
     _discardSetup: function (gamedatas) {
@@ -278,7 +339,7 @@ define([
         const playerData = gamedatas.players_hands[pid] ?? {};
 
         // Count initial hand cards
-        const handCount = Object.keys(playerData.hand ?? {}).length;
+        const handCount = parseInt(playerData.hand_count ?? 0);
 
         // Count initial stacked cards across all rows
         let tableCount = 0;
@@ -439,6 +500,11 @@ define([
         case "NoAbluxxDraw":
           this._disablePoolDraw();
           break;
+        case "ShadowluxxChoice":
+          document.querySelectorAll(".lnk-shadow-slot.lnk-snatch-highlight").forEach((el) =>
+            el.classList.remove("lnk-snatch-highlight")
+          );
+          break;
       }
     },
 
@@ -557,6 +623,19 @@ define([
             );
           }
           // Pool cards are always clickable via the selection handler in onEnteringState
+          break;
+        }
+
+        case "ShadowluxxChoice": {
+          this.statusBar.removeActionButtons();
+          (args.options ?? []).forEach((option) => {
+            const count = option.card_ids.length;
+            const label = count > 1 ? `${count}×${option.value}` : String(option.value);
+            this.statusBar.addActionButton(`${_("Take")} ${label}`, () =>
+              this.bgaPerformAction("actShadowluxx", { value: option.value })
+            );
+            document.getElementById("shadow_val_" + option.value)?.classList.add("lnk-snatch-highlight");
+          });
           break;
         }
 
@@ -699,19 +778,28 @@ define([
 
     /** Player draws a card (public — from pool, or face-down from deck for others) */
     notif_cardDrawn: async function (notif) {
-      const { player_id, from_pool, card, deck_count } = this._args(notif);
+      const { player_id, from_pool, cards, deck_count } = this._args(notif);
       if (player_id == null) return;
       this._setDeckCount(deck_count);
       const pid       = parseInt(player_id);
       const handStock = this._getHandStock(pid);
       const currentId = parseInt(this.gamedatas.current_player?.id ?? 0);
 
-      if (from_pool && card) {
-        if (this._playerStats[pid]) this._playerStats[pid].hand += 1;
+      if (from_pool && cards?.length) {
+        if (this._playerStats[pid]) this._playerStats[pid].hand += cards.length;
+        cards.forEach((c) => {
+          delete this._poolGroups[parseInt(c.id)];
+          // Clear the pool group layout before the card moves to the hand
+          const el = this.poolStock.getCardElement(c);
+          if (el) {
+            el.style.order = "";
+            el.classList.remove("lnk-pool-stacked");
+          }
+        });
         if (handStock) {
-          await handStock.addCards([card]);
+          await handStock.addCards(cards);
         } else {
-          this.poolStock.removeCard(card);
+          await this.poolStock.removeCards(cards);
         }
       } else if (!from_pool && pid !== currentId) {
         if (this._playerStats[pid]) this._playerStats[pid].hand += 1;
@@ -732,10 +820,40 @@ define([
 
     /** New cards added to pool from deck */
     notif_poolReplenished: async function (notif) {
-      const { cards, deck_count } = this._args(notif);
+      const { cards, deck_count, pool_groups } = this._args(notif);
       this._setDeckCount(deck_count);
+      this._setPoolGroups(pool_groups);
       if (cards && cards.length > 0) {
         await this.poolStock.addCards(cards);
+      }
+      this._applyPoolGroups();
+      this._refreshAll();
+    },
+
+    /** The Duel: Shadow Display refilled; revealed 13s and jokers went to the pool */
+    notif_shadowRefilled: async function (notif) {
+      const { shadow_cards, pool_cards, pool_groups, deck_count } = this._args(notif);
+      this._setDeckCount(deck_count);
+      this._setPoolGroups(pool_groups);
+      await this._addShadowCards(shadow_cards ?? []);
+      if (pool_cards?.length) {
+        await this.poolStock.addCards(pool_cards);
+      }
+      this._applyPoolGroups();
+    },
+
+    /** The Duel: active player takes a set of cards from the Shadow Display */
+    notif_shadowluxxed: async function (notif) {
+      const { player_id, cards } = this._args(notif);
+      if (player_id == null || !cards?.length) return;
+      const pid       = parseInt(player_id);
+      const handStock = this._getHandStock(pid);
+      if (this._playerStats[pid]) this._playerStats[pid].hand += cards.length;
+
+      if (handStock) {
+        await handStock.addCards(cards);
+      } else {
+        await this.shadowStocks[parseInt(cards[0].type)]?.removeCards(cards);
       }
       this._refreshAll();
     },

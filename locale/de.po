@@ -153,3 +153,24 @@ msgstr "Gezogene Karten nach misslungenem Abluxxen"
 
 msgid "Fewest cards in hand"
 msgstr "Wenigste Karten auf der Hand"
+
+msgid "Shadow Display"
+msgstr "Schattenauslage"
+
+msgid "${actplayer} must choose which cards to abluxx from the Shadow Display"
+msgstr "${actplayer} muss wählen, welche Karten aus der Schattenauslage abgeluxxt werden"
+
+msgid "${you} must choose which cards to abluxx from the Shadow Display"
+msgstr "${you} musst wählen, welche Karten du aus der Schattenauslage abluxxt"
+
+msgid "You can't abluxx these cards from the Shadow Display"
+msgstr "Du kannst diese Karten nicht aus der Schattenauslage abluxxen"
+
+msgid "${player_name} abluxxes ${count} × ${card_name} from the Shadow Display"
+msgstr "${player_name} abluxxt ${count} × ${card_name} aus der Schattenauslage"
+
+msgid "13s and jokers revealed for the Shadow Display go to the pool: ${card_list}"
+msgstr "Für die Schattenauslage aufgedeckte 13er und Joker kommen in den Pool: ${card_list}"
+
+msgid "Sets abluxxed from the Shadow Display"
+msgstr "Aus der Schattenauslage abgeluxxte Sätze"

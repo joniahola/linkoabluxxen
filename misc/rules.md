@@ -65,6 +65,22 @@ The game ends immediately when **either**:
 - The number on the card does not matter for scoring.
 - Highest total wins. Ties: all tied players win.
 
+## The Duel (2 players)
+Official 2-player rules (AMIGO rules v1.0, 2022). Implemented in `Game.php` (`isDuel()`, `refillShadow()`, `getShadowluxxOptions()`, `shadowluxx()`) and state `ShadowluxxChoice` (15).
+
+- Setup: each player gets 2 jokers + 11 cards. Pool (6 cards) first, then a 13-card **Shadow Display**.
+- 13s and jokers revealed for the Shadow Display go on top of the **lowest single card** in the pool, forming a group, and another card is revealed in their place.
+- A pool group counts as **one card** when drawing.
+- **Shadowluxxing:** after playing, compare with the Shadow Display first, then with the other player. The Shadow Display has one layer; if more than one set can be abluxxed, the player picks one. Shadowluxxed cards always go to the active player's hand. Refill the Shadow Display to 13 right after.
+
+### Interpretations pending confirmation from AMIGO (asked 2026-12)
+1. A Shadow Display set must have **exactly** as many cards as were played (three 5s can't be abluxxed with two 7s).
+2. If the pool has no single card, a revealed 13/joker is added to the pool as a single card.
+3. When the pool is refilled from the deck, 13s and jokers go into the pool normally.
+4. The pool is refilled to 6 **cards** (group cards count individually), not 6 groups.
+5. Shadowluxxing counts as abluxxing: no "couldn't abluxx" draw afterwards.
+6. Setup order: pool first, then Shadow Display.
+
 ## Multi-Game Sessions
 Write down points after each game. Rotate the start player so everyone starts once per session. Sum all points at the end; highest total wins.
 

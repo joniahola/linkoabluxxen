@@ -348,3 +348,39 @@
 #drawdeck {
   margin: 1rem 0;
 }
+
+/* ── The Duel: Shadow Display ── */
+.lnk-shadow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  padding: 1rem 0;
+}
+
+/* One slot per value; cards of the same value overlap vertically */
+.lnk-shadow-slot {
+  display: flex !important;
+  flex-direction: column;
+  width: auto !important;
+  height: auto !important;
+}
+
+.lnk-shadow-slot:not(:has(.bga-cards_card)) {
+  display: none !important;
+}
+
+.lnk-shadow-slot > .bga-cards_card {
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
+}
+
+.lnk-shadow-slot > .bga-cards_card + .bga-cards_card {
+  margin-top: -160px;
+}
+
+/* ── The Duel: pool groups (13s and jokers stacked on a pool card) ── */
+#pool > .bga-cards_card.lnk-pool-stacked {
+  margin-left: -100px;
+}

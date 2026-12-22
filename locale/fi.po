@@ -153,3 +153,24 @@ msgstr "Nostetut kortit, kun nappaus ei onnistunut"
 
 msgid "Fewest cards in hand"
 msgstr "Vähiten kortteja kädessä"
+
+msgid "Shadow Display"
+msgstr "Varjorivi"
+
+msgid "${actplayer} must choose which cards to abluxx from the Shadow Display"
+msgstr "${actplayer} täytyy valita, mitkä kortit napataan varjorivistä"
+
+msgid "${you} must choose which cards to abluxx from the Shadow Display"
+msgstr "${you} täytyy valita, mitkä kortit nappaat varjorivistä"
+
+msgid "You can't abluxx these cards from the Shadow Display"
+msgstr "Et voi napata näitä kortteja varjorivistä"
+
+msgid "${player_name} abluxxes ${count} × ${card_name} from the Shadow Display"
+msgstr "${player_name} nappaa varjorivistä ${count} × ${card_name}"
+
+msgid "13s and jokers revealed for the Shadow Display go to the pool: ${card_list}"
+msgstr "Varjoriviin paljastetut 13:t ja jokerit siirtyvät pooliin: ${card_list}"
+
+msgid "Sets abluxxed from the Shadow Display"
+msgstr "Varjorivistä napatut sarjat"

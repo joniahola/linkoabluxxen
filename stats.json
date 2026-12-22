@@ -29,6 +29,12 @@
       "name": "Cards drawn after failing to abluxx",
       "type": "int",
       "display": "limited"
+    },
+    "shadowluxxes": {
+      "id": 15,
+      "name": "Sets abluxxed from the Shadow Display",
+      "type": "int",
+      "display": "limited"
     }
   },
   "table": {}

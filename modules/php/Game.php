@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace Bga\Games\linko;
 
+use Bga\Games\linko\States\ActivePlayerSnatch;
+use Bga\Games\linko\States\NextPlayer;
+use Bga\Games\linko\States\NoAbluxxDraw;
 use Bga\Games\linko\States\PlayerTurn;
 use Bga\GameFramework\Components\Deck;
 use Bga\GameFramework\UserException;
@@ -18,6 +21,11 @@ class Game extends \Bga\GameFramework\Table
     public const VARIANT_BASE     = 1;
     public const VARIANT_ADVANCED = 2;
     public const VARIANT_EXPERT   = 3;
+
+    public const JOKER            = 14;
+    public const POOL_SIZE        = 6;
+    /** The Duel (2 players): size of the Shadow Display. */
+    public const SHADOW_SIZE      = 13;
 
     public static array $CARD_TYPES;
     public Deck $cards;
@@ -72,6 +80,7 @@ class Game extends \Bga\GameFramework\Table
             clienttranslate('Draw deck'),
             clienttranslate('Discard pile'),
             clienttranslate('End turn without drawing'),
+            clienttranslate('Shadow Display'),
         ];
     }
 
@@ -109,7 +118,8 @@ class Game extends \Bga\GameFramework\Table
         foreach ($result['players'] as $playerId => $player) {
             $result['players_hands'][$playerId] = [
                 'name'        => $player['player_name'],
-                'hand'        => $this->cards->getCardsInLocation('hand', (int)$playerId),
+                // Only the count: other players' hand cards are hidden information
+                'hand_count'   => intval($this->cards->countCardInLocation('hand', (int)$playerId)),
                 'playertables' => $this->getPlayerStackRows((int)$playerId),
             ];
         }
@@ -119,6 +129,8 @@ class Game extends \Bga\GameFramework\Table
         $result['discard_count'] = intval($this->cards->countCardInLocation('discardpile'));
         $result['deck_count']    = $this->getDeckCount();
         $result['variant']       = $this->getVariant();
+        $result['is_duel']       = $this->isDuel();
+        $result['shadow']        = array_values($this->cards->getCardsInLocation('shadow'));
 
         $pending = $this->globals->get('pending_snatches', []);
         $idx     = intval($this->globals->get('snatch_idx', 0));
@@ -157,6 +169,7 @@ class Game extends \Bga\GameFramework\Table
             'snatches_declined',
             'cards_drawn_from_pool',
             'optional_draws',
+            'shadowluxxes',
         ], 0);
 
         // Create cards: 8 of each number 1-13, 5 jokers (type 14)
@@ -165,15 +178,31 @@ class Game extends \Bga\GameFramework\Table
             $cards[] = ['type' => $type, 'type_arg' => $type, 'nbr' => ($type === 14 ? 5 : 8)];
         }
         $this->cards->createCards($cards, 'deck', 0);
-        $this->cards->shuffle('deck');
 
-        // Deal 13 cards per player
+        if (count($players) === 2) {
+            // The Duel: both players get 2 jokers, then 11 more cards
+            $jokerIds = array_keys($this->cards->getCardsOfTypeInLocation(self::JOKER, null, 'deck'));
+            foreach (array_keys($players) as $i => $playerId) {
+                $this->cards->moveCards(array_slice($jokerIds, $i * 2, 2), 'hand', (int)$playerId);
+            }
+            $handSize = 11;
+        } else {
+            $handSize = 13;
+        }
+
+        $this->cards->shuffle('deck');
         foreach ($players as $playerId => $player) {
-            $this->cards->pickCardsForLocation(13, 'deck', 'hand', (int)$playerId);
+            $this->cards->pickCardsForLocation($handSize, 'deck', 'hand', (int)$playerId);
         }
 
         // Reveal 6 cards to pool (card row)
-        $this->cards->pickCardsForLocation(6, 'deck', 'pool', 0);
+        $this->cards->pickCardsForLocation(self::POOL_SIZE, 'deck', 'pool', 0);
+
+        // The Duel: the Shadow Display is dealt after the pool, because the 13s and
+        // jokers revealed for it are placed on the pool's cards
+        if (count($players) === 2) {
+            $this->refillShadow(false);
+        }
 
         $this->activeNextPlayer();
         return PlayerTurn::class;
@@ -230,18 +259,207 @@ class Game extends \Bga\GameFramework\Table
         if (!isset($pool[$cardId])) {
             throw new UserException(clienttranslate('That card is not in the pool'));
         }
-        $card = $pool[$cardId];
-        $this->cards->moveCard($cardId, 'hand', $playerId);
+        // A group of cards in the pool (The Duel) is drawn as one card
+        $cards   = array_values($this->getPoolGroup($pool, $pool[$cardId]));
+        $cardIds = array_map(fn($c) => intval($c['id']), $cards);
+        $this->cards->moveCards($cardIds, 'hand', $playerId);
 
         $this->notify->all('cardDrawn', clienttranslate('${player_name} draws ${card_name} from the pool'), [
             'player_id'   => $playerId,
             'player_name' => $playerName,
-            'card_name'   => $card['type'] == 14 ? 'X' : (string)$card['type'],
+            'card_name'   => implode(' + ', array_map(fn($c) => $this->getCardLabel($c), $cards)),
             'from_pool'   => true,
-            'card'        => $card,
+            'cards'       => $cards,
             'deck_count'  => $this->getDeckCount(),
         ]);
         $this->playerStats->inc('cards_drawn_from_pool', 1, $playerId);
+    }
+
+    public function getCardLabel(array $card): string
+    {
+        return intval($card['type']) === self::JOKER ? 'X' : (string)$card['type'];
+    }
+
+    // -------------------------------------------------------------------------
+    // The Duel (2 players): Shadow Display and pool groups
+    // -------------------------------------------------------------------------
+
+    public function isDuel(): bool
+    {
+        return count($this->loadPlayersBasicInfos()) === 2;
+    }
+
+    /**
+     * Pool cards with location_arg 0 are single cards. A group's cards all share
+     * the group's base card ID as their location_arg.
+     */
+    public function getPoolGroup(array $pool, array $card): array
+    {
+        $groupId = intval($card['location_arg']);
+        if ($groupId === 0) {
+            return [$card];
+        }
+        return array_filter($pool, fn($c) => intval($c['location_arg']) === $groupId);
+    }
+
+    /** Pool card ID => group ID (its own ID for single cards), for the client. */
+    public function getPoolGroupMap(): array
+    {
+        $map = [];
+        foreach ($this->cards->getCardsInLocation('pool') as $card) {
+            $groupId = intval($card['location_arg']);
+            $map[intval($card['id'])] = $groupId === 0 ? intval($card['id']) : $groupId;
+        }
+        return $map;
+    }
+
+    /**
+     * Puts a 13 or a joker revealed for the Shadow Display on top of the lowest single
+     * card in the pool, creating a group. If the pool has no single card, the card is
+     * added to the pool on its own (open rule question, see misc/rules.md).
+     */
+    private function addToPoolGroup(array $card): void
+    {
+        $lowest = null;
+        foreach ($this->cards->getCardsInLocation('pool') as $poolCard) {
+            if (intval($poolCard['location_arg']) !== 0) {
+                continue;
+            }
+            $value = $this->getRowEffectiveValue([$poolCard]);
+            if ($lowest === null || $value < $lowest['value']
+                || ($value === $lowest['value'] && intval($poolCard['id']) < $lowest['id'])) {
+                $lowest = ['id' => intval($poolCard['id']), 'value' => $value];
+            }
+        }
+
+        if ($lowest === null) {
+            $this->cards->moveCard(intval($card['id']), 'pool', 0);
+            return;
+        }
+        $this->cards->moveCard($lowest['id'], 'pool', $lowest['id']);
+        $this->cards->moveCard(intval($card['id']), 'pool', $lowest['id']);
+    }
+
+    /**
+     * Refills the Shadow Display to 13 cards from the deck. 13s and jokers go to the
+     * pool instead, and another card is revealed in their place.
+     */
+    public function refillShadow(bool $notify = true): void
+    {
+        $shadowCards = [];
+        $poolCards   = [];
+        $shadowCount = intval($this->cards->countCardInLocation('shadow'));
+
+        while ($shadowCount < self::SHADOW_SIZE && $this->getDeckCount() > 0) {
+            $card = $this->cards->pickCardForLocation('deck', 'shadow', 0);
+            if (intval($card['type']) >= 13) {
+                $this->addToPoolGroup($card);
+                $poolCards[] = $this->cards->getCard(intval($card['id']));
+            } else {
+                $shadowCards[] = $card;
+                $shadowCount++;
+            }
+        }
+
+        if (!$notify || (empty($shadowCards) && empty($poolCards))) {
+            return;
+        }
+        $message = empty($poolCards)
+            ? ''
+            : clienttranslate('13s and jokers revealed for the Shadow Display go to the pool: ${card_list}');
+        $this->notify->all('shadowRefilled', $message, [
+            'shadow_cards' => $shadowCards,
+            'pool_cards'   => $poolCards,
+            'pool_groups'  => $this->getPoolGroupMap(),
+            'card_list'    => implode(', ', array_map(fn($c) => $this->getCardLabel($c), $poolCards)),
+            'deck_count'   => $this->getDeckCount(),
+        ]);
+    }
+
+    /**
+     * Sets of Shadow Display cards the played cards can abluxx: a value with exactly
+     * as many cards as were played (open rule question) and lower than the played value.
+     * Returns a list of ['value' => int, 'card_ids' => int[]].
+     */
+    public function getShadowluxxOptions(array $playedCards): array
+    {
+        $playedCount = count($playedCards);
+        $playedValue = $this->getRowEffectiveValue($playedCards);
+
+        $byValue = [];
+        foreach ($this->cards->getCardsInLocation('shadow') as $card) {
+            $byValue[intval($card['type'])][] = intval($card['id']);
+        }
+        ksort($byValue);
+
+        $options = [];
+        foreach ($byValue as $value => $cardIds) {
+            if (count($cardIds) === $playedCount && $playedValue > $value) {
+                $options[] = ['value' => $value, 'card_ids' => $cardIds];
+            }
+        }
+        return $options;
+    }
+
+    /** Takes the Shadow Display's cards of the given value into the player's hand, then refills it. */
+    public function shadowluxx(int $playerId, int $value): void
+    {
+        $playedCards = $this->globals->get('played_cards', []);
+        $option = null;
+        foreach ($this->getShadowluxxOptions($playedCards) as $candidate) {
+            if ($candidate['value'] === $value) {
+                $option = $candidate;
+            }
+        }
+        if ($option === null) {
+            throw new UserException(clienttranslate('You can\'t abluxx these cards from the Shadow Display'));
+        }
+
+        $cards = array_values($this->cards->getCards($option['card_ids']));
+        $this->cards->moveCards($option['card_ids'], 'hand', $playerId);
+        $this->globals->set('shadowluxxed', 1);
+        $this->playerStats->inc('shadowluxxes', 1, $playerId);
+
+        $this->notify->all('shadowluxxed', clienttranslate('${player_name} abluxxes ${count} × ${card_name} from the Shadow Display'), [
+            'player_id'   => $playerId,
+            'player_name' => $this->getPlayerNameById($playerId),
+            'count'       => count($cards),
+            'card_name'   => (string)$value,
+            'cards'       => $cards,
+        ]);
+
+        $this->refillShadow();
+    }
+
+    /**
+     * After the played cards were compared with the Shadow Display (The Duel), compares
+     * them with the other players' displays and returns the next state.
+     */
+    public function resolveSnatchesAfterPlay(int $activePlayerId): string
+    {
+        $playedCards = $this->globals->get('played_cards', []);
+        $snatches    = $this->computeSnatches($activePlayerId, $playedCards);
+
+        if (!empty($snatches)) {
+            $this->globals->set('pending_snatches', $snatches);
+            $this->globals->set('snatch_idx', 0);
+            $this->globals->set('original_active_player', $activePlayerId);
+            $this->globals->set('robbed_player_id', $snatches[0]['player_id']);
+            return ActivePlayerSnatch::class;
+        }
+
+        if ($this->isGameOver()) {
+            return NextPlayer::class;
+        }
+
+        // Base game: a player who couldn't abluxx (from anyone, the Shadow Display
+        // included) may draw one card
+        $shadowluxxed = intval($this->globals->get('shadowluxxed', 0)) === 1;
+        if (!$shadowluxxed && $this->getVariant() === self::VARIANT_BASE && $this->canDraw()) {
+            return NoAbluxxDraw::class;
+        }
+
+        return NextPlayer::class;
     }
 
     public function getPlayerStackRows(int $playerId): array
@@ -351,16 +569,17 @@ class Game extends \Bga\GameFramework\Table
     /** Refill pool up to 6 cards from deck and notify. */
     public function replenishPool(): void
     {
-        $poolCount = count($this->cards->getCardsInLocation('pool'));
-        $deckCount = count($this->cards->getCardsInLocation('deck'));
-        $toAdd     = min(6 - $poolCount, $deckCount);
+        // Counts cards, not groups (open rule question for The Duel)
+        $poolCount = intval($this->cards->countCardInLocation('pool'));
+        $toAdd     = min(self::POOL_SIZE - $poolCount, $this->getDeckCount());
         if ($toAdd <= 0) {
             return;
         }
         $newCards = $this->cards->pickCardsForLocation($toAdd, 'deck', 'pool', 0);
         $this->notify->all('poolReplenished', '', [
-            'cards'      => array_values($newCards),
-            'deck_count' => $this->getDeckCount(),
+            'cards'       => array_values($newCards),
+            'pool_groups' => $this->getPoolGroupMap(),
+            'deck_count'  => $this->getDeckCount(),
         ]);
     }
 
