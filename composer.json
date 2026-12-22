@@ -1,0 +1,22 @@
+{
+    "name": "agendadigital/linko-bga",
+    "description": "Linko! / Abluxxen for Board Game Arena: local unit tests for the rule logic",
+    "type": "project",
+    "license": "proprietary",
+    "require-dev": {
+        "phpunit/phpunit": "^13.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Bga\\Games\\linko\\": "modules/php/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Bga\\Games\\linko\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}

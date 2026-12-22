@@ -9,3 +9,5 @@ bga-framework.d.ts
 sync-helpers.sh
 img
 !img/README
+/vendor/
+/.phpunit.cache/

@@ -18,14 +18,14 @@ class Game extends \Bga\GameFramework\Table
 {
     /** Game option id for the rules variant (see gameoptions.json). */
     public const OPTION_VARIANT   = 100;
-    public const VARIANT_BASE     = 1;
-    public const VARIANT_ADVANCED = 2;
-    public const VARIANT_EXPERT   = 3;
+    public const VARIANT_BASE     = Rules::VARIANT_BASE;
+    public const VARIANT_ADVANCED = Rules::VARIANT_ADVANCED;
+    public const VARIANT_EXPERT   = Rules::VARIANT_EXPERT;
 
-    public const JOKER            = 14;
-    public const POOL_SIZE        = 6;
+    public const JOKER            = Rules::JOKER;
+    public const POOL_SIZE        = Rules::POOL_SIZE;
     /** The Duel (2 players): size of the Shadow Display. */
-    public const SHADOW_SIZE      = 13;
+    public const SHADOW_SIZE      = Rules::SHADOW_SIZE;
 
     public static array $CARD_TYPES;
     public Deck $cards;
@@ -260,7 +260,7 @@ class Game extends \Bga\GameFramework\Table
             throw new UserException(clienttranslate('That card is not in the pool'));
         }
         // A group of cards in the pool (The Duel) is drawn as one card
-        $cards   = array_values($this->getPoolGroup($pool, $pool[$cardId]));
+        $cards   = Rules::poolGroup($pool, $pool[$cardId]);
         $cardIds = array_map(fn($c) => intval($c['id']), $cards);
         $this->cards->moveCards($cardIds, 'hand', $playerId);
 
@@ -289,28 +289,10 @@ class Game extends \Bga\GameFramework\Table
         return count($this->loadPlayersBasicInfos()) === 2;
     }
 
-    /**
-     * Pool cards with location_arg 0 are single cards. A group's cards all share
-     * the group's base card ID as their location_arg.
-     */
-    public function getPoolGroup(array $pool, array $card): array
-    {
-        $groupId = intval($card['location_arg']);
-        if ($groupId === 0) {
-            return [$card];
-        }
-        return array_filter($pool, fn($c) => intval($c['location_arg']) === $groupId);
-    }
-
     /** Pool card ID => group ID (its own ID for single cards), for the client. */
     public function getPoolGroupMap(): array
     {
-        $map = [];
-        foreach ($this->cards->getCardsInLocation('pool') as $card) {
-            $groupId = intval($card['location_arg']);
-            $map[intval($card['id'])] = $groupId === 0 ? intval($card['id']) : $groupId;
-        }
-        return $map;
+        return Rules::poolGroupMap($this->cards->getCardsInLocation('pool'));
     }
 
     /**
@@ -320,24 +302,13 @@ class Game extends \Bga\GameFramework\Table
      */
     private function addToPoolGroup(array $card): void
     {
-        $lowest = null;
-        foreach ($this->cards->getCardsInLocation('pool') as $poolCard) {
-            if (intval($poolCard['location_arg']) !== 0) {
-                continue;
-            }
-            $value = $this->getRowEffectiveValue([$poolCard]);
-            if ($lowest === null || $value < $lowest['value']
-                || ($value === $lowest['value'] && intval($poolCard['id']) < $lowest['id'])) {
-                $lowest = ['id' => intval($poolCard['id']), 'value' => $value];
-            }
-        }
-
-        if ($lowest === null) {
+        $baseId = Rules::lowestSingleCardId($this->cards->getCardsInLocation('pool'));
+        if ($baseId === null) {
             $this->cards->moveCard(intval($card['id']), 'pool', 0);
             return;
         }
-        $this->cards->moveCard($lowest['id'], 'pool', $lowest['id']);
-        $this->cards->moveCard(intval($card['id']), 'pool', $lowest['id']);
+        $this->cards->moveCard($baseId, 'pool', $baseId);
+        $this->cards->moveCard(intval($card['id']), 'pool', $baseId);
     }
 
     /**
@@ -352,7 +323,7 @@ class Game extends \Bga\GameFramework\Table
 
         while ($shadowCount < self::SHADOW_SIZE && $this->getDeckCount() > 0) {
             $card = $this->cards->pickCardForLocation('deck', 'shadow', 0);
-            if (intval($card['type']) >= 13) {
+            if (Rules::goesToPoolFromShadow($card)) {
                 $this->addToPoolGroup($card);
                 $poolCards[] = $this->cards->getCard(intval($card['id']));
             } else {
@@ -376,29 +347,10 @@ class Game extends \Bga\GameFramework\Table
         ]);
     }
 
-    /**
-     * Sets of Shadow Display cards the played cards can abluxx: a value with exactly
-     * as many cards as were played (open rule question) and lower than the played value.
-     * Returns a list of ['value' => int, 'card_ids' => int[]].
-     */
+    /** @see Rules::shadowluxxOptions() */
     public function getShadowluxxOptions(array $playedCards): array
     {
-        $playedCount = count($playedCards);
-        $playedValue = $this->getRowEffectiveValue($playedCards);
-
-        $byValue = [];
-        foreach ($this->cards->getCardsInLocation('shadow') as $card) {
-            $byValue[intval($card['type'])][] = intval($card['id']);
-        }
-        ksort($byValue);
-
-        $options = [];
-        foreach ($byValue as $value => $cardIds) {
-            if (count($cardIds) === $playedCount && $playedValue > $value) {
-                $options[] = ['value' => $value, 'card_ids' => $cardIds];
-            }
-        }
-        return $options;
+        return Rules::shadowluxxOptions($this->cards->getCardsInLocation('shadow'), $playedCards);
     }
 
     /** Takes the Shadow Display's cards of the given value into the player's hand, then refills it. */
@@ -452,10 +404,8 @@ class Game extends \Bga\GameFramework\Table
             return NextPlayer::class;
         }
 
-        // Base game: a player who couldn't abluxx (from anyone, the Shadow Display
-        // included) may draw one card
         $shadowluxxed = intval($this->globals->get('shadowluxxed', 0)) === 1;
-        if (!$shadowluxxed && $this->getVariant() === self::VARIANT_BASE && $this->canDraw()) {
+        if (Rules::mayDrawAfterFailedAbluxx($this->getVariant(), $shadowluxxed, $this->canDraw())) {
             return NoAbluxxDraw::class;
         }
 
@@ -495,35 +445,12 @@ class Game extends \Bga\GameFramework\Table
     }
 
     /**
-     * Effective value of a set of cards: the number card type, or 15 if all jokers (beats 13).
-     */
-    public function getRowEffectiveValue(array $cards): int
-    {
-        foreach ($cards as $c) {
-            if (intval($c['type']) !== 14) {
-                return intval($c['type']);
-            }
-        }
-        return 15; // all jokers
-    }
-
-    /**
      * Returns player IDs in clockwise order starting AFTER $startPlayerId.
      */
     public function getClockwisePlayersFrom(int $startPlayerId): array
     {
-        $rows = $this->getObjectListFromDB(
-            "SELECT player_id, player_no FROM player ORDER BY player_no"
-        );
-        $ids      = array_column($rows, 'player_id');
-        $startIdx = array_search((string)$startPlayerId, $ids);
-        if ($startIdx === false) {
-            return [];
-        }
-        return array_map('intval', array_merge(
-            array_slice($ids, $startIdx + 1),
-            array_slice($ids, 0, $startIdx)
-        ));
+        $ids = $this->getObjectListFromDB("SELECT player_id FROM player ORDER BY player_no", true);
+        return Rules::clockwiseFrom($ids, $startPlayerId);
     }
 
     /**
@@ -532,10 +459,7 @@ class Game extends \Bga\GameFramework\Table
      */
     public function computeSnatches(int $activePlayerId, array $playedCards): array
     {
-        $playedCount = count($playedCards);
-        $playedValue = $this->getRowEffectiveValue($playedCards);
-        $expert      = $this->getVariant() === self::VARIANT_EXPERT;
-
+        $variant  = $this->getVariant();
         $snatches = [];
         foreach ($this->getClockwisePlayersFrom($activePlayerId) as $otherId) {
             $rowIdx = $this->getTopStackRowIdx($otherId);
@@ -544,16 +468,7 @@ class Game extends \Bga\GameFramework\Table
             }
 
             $topRow = array_values($this->cards->getCardsInLocation('playertable' . $rowIdx, $otherId));
-            if (empty($topRow) || count($topRow) !== $playedCount) {
-                continue;
-            }
-
-            $rowValue = $this->getRowEffectiveValue($topRow);
-            // Lone jokers (value 15) can't normally be beaten. In the expert variant,
-            // 1s beat both 13s and lone jokers.
-            $beats = $playedValue > $rowValue
-                || ($expert && $playedValue === 1 && $rowValue >= 13);
-            if ($beats) {
+            if (Rules::canAbluxx($playedCards, $topRow, $variant)) {
                 $snatches[] = [
                     'player_id'  => $otherId,
                     'row_idx'    => $rowIdx,
@@ -570,8 +485,10 @@ class Game extends \Bga\GameFramework\Table
     public function replenishPool(): void
     {
         // Counts cards, not groups (open rule question for The Duel)
-        $poolCount = intval($this->cards->countCardInLocation('pool'));
-        $toAdd     = min(self::POOL_SIZE - $poolCount, $this->getDeckCount());
+        $toAdd = Rules::poolRefillCount(
+            intval($this->cards->countCardInLocation('pool')),
+            $this->getDeckCount()
+        );
         if ($toAdd <= 0) {
             return;
         }
@@ -588,14 +505,15 @@ class Game extends \Bga\GameFramework\Table
      */
     public function isGameOver(): bool
     {
-        foreach ($this->loadPlayersBasicInfos() as $playerId => $player) {
-            if (count($this->cards->getCardsInLocation('hand', (int)$playerId)) === 0) {
-                return true;
-            }
-        }
-        $poolEmpty = count($this->cards->getCardsInLocation('pool')) === 0;
-        $deckEmpty = count($this->cards->getCardsInLocation('deck')) === 0;
-        return $poolEmpty && $deckEmpty;
+        $handCounts = array_map(
+            fn($playerId) => intval($this->cards->countCardInLocation('hand', (int)$playerId)),
+            array_keys($this->loadPlayersBasicInfos())
+        );
+        return Rules::isGameOver(
+            $handCounts,
+            intval($this->cards->countCardInLocation('pool')),
+            $this->getDeckCount()
+        );
     }
 
     // -------------------------------------------------------------------------

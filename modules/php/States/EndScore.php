@@ -5,6 +5,7 @@ namespace Bga\Games\linko\States;
 
 use Bga\GameFramework\StateType;
 use Bga\Games\linko\Game;
+use Bga\Games\linko\Rules;
 
 const ST_END_GAME = 99;
 
@@ -34,10 +35,11 @@ class EndScore extends \Bga\GameFramework\States\GameState
             // Count hand cards (-1 each)
             $handCount = count($this->game->cards->getCardsInLocation('hand', $playerId));
 
-            $finalScore = $stackedCount - $handCount;
+            $result     = Rules::finalScore($stackedCount, $handCount);
+            $finalScore = $result['score'];
             $this->playerScore->set($playerId, $finalScore);
             // Tie breaker: fewest cards in hand wins
-            $this->game->playerScoreAux->set($playerId, -$handCount);
+            $this->game->playerScoreAux->set($playerId, $result['tie_breaker']);
 
             $this->notify->all('finalScore', '', [
                 'player_id'    => $playerId,

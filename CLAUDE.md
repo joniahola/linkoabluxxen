@@ -4,7 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **Board Game Arena (BGA)** implementation of the card game **Linko!** (published by AMIGO). BGA is an online platform; there are no local build, lint, or test commands. Development is done locally and synced to BGA servers via SFTP (configured in `.vscode/sftp.json`).
+This is a **Board Game Arena (BGA)** implementation of the card game **Linko!** (published by AMIGO). BGA is an online platform: the full game only runs on BGA Studio. Development is done locally and synced to BGA servers via SFTP (configured in `.vscode/sftp.json`; `vendor`, `tests`, `misc` and Composer/PHPUnit files are in its ignore list).
+
+Local unit tests cover the pure rule logic only:
+
+```
+composer install
+composer test            # or vendor/bin/phpunit
+```
+
+Manual test checklist for BGA Studio: `misc/studio-testing.md`.
 
 ## Architecture
 
@@ -12,6 +21,7 @@ This is a **Board Game Arena (BGA)** implementation of the card game **Linko!** 
 
 The game follows BGA's state machine pattern with a central `Game.php` and state-specific classes:
 
+- **`modules/php/Rules.php`** — Pure rule logic with no framework dependency (card values, valid plays, abluxx/expert rule, Shadow Display options, pool groups, pool refill, game end, scoring, turn order). Tested in `tests/RulesTest.php`. Put new rule logic here and keep `Game.php`/state classes for DB, notifications and state flow.
 - **`modules/php/Game.php`** — Main game class (`Bga\Games\linko` namespace, extends `\Bga\GameFramework\Table`). Owns the BGA Deck component (`$this->cards`), handles game setup, and provides `getAllDatas()` for client state.
 - **`modules/php/States/PlayerTurn.php`** — State 10 (ACTIVE_PLAYER). Validates and plays cards to the correct `playertable{i}` row, then calls `computeSnatches()` to decide the next state.
 - **`modules/php/States/ShadowluxxChoice.php`** — State 15 (ACTIVE_PLAYER). The Duel only: the played cards can abluxx several sets from the Shadow Display; the player picks one (`actShadowluxx`). With a single option `PlayerTurn` takes it automatically.

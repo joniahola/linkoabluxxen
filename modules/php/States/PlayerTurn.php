@@ -8,6 +8,7 @@ use Bga\GameFramework\States\GameState;
 use Bga\GameFramework\States\PossibleAction;
 use Bga\GameFramework\UserException;
 use Bga\Games\linko\Game;
+use Bga\Games\linko\Rules;
 
 class PlayerTurn extends GameState
 {
@@ -51,9 +52,7 @@ class PlayerTurn extends GameState
         }
 
         // Validate: all cards must be the same type, jokers (type 14) are wild
-        $nonJokers = array_filter($selectedCards, fn($c) => intval($c['type']) !== 14);
-        $types     = array_unique(array_column($nonJokers, 'type'));
-        if (count($types) > 1) {
+        if (!Rules::isValidPlay($selectedCards)) {
             throw new UserException(clienttranslate('All played cards must be the same number'));
         }
 
